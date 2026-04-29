@@ -110,3 +110,14 @@ diff_psi_pp_eq = temp[x_6_p]
 sm.pprint(sm.ccode(diff_theta_pp_eq))
 sm.pprint(sm.ccode(diff_phi_pp_eq))
 sm.pprint(sm.ccode(diff_psi_pp_eq))
+
+
+
+
+# TODO: SImulation mit optimale Trajektorie aus paper
+# phi_n = 0.5 * pi (maximales Pumpen glaub ich)
+# Tn = Formeln
+# Phi_0 = 35
+# PSI_0 = 50 (eigene schätzung im paper vernachlässigt weil unterbein gewicht gering ist)
+# Phi_mean = + - Phi_0
+# Psi_mean = + - Psi_0

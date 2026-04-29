@@ -326,7 +326,7 @@ eq_cons = {'type': 'eq',
 }
 
 res = opt.minimize(lambda z:cost_fcn(z,sys_var), start_z_0, method='SLSQP', jac=lambda z:cost_fcn_der(z,sys_var),
-                constraints=[eq_cons], options={'disp': True, 'maxiter': 50},
+                constraints=[eq_cons], options={'disp': True, 'maxiter': 500},
                 bounds=bnds)
 
 # res = opt.minimize(lambda z:cost_fcn(z,sys_var), start_z_0, method='SLSQP', jac=lambda z:cost_fcn_der(z,sys_var),
