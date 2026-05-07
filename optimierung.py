@@ -51,6 +51,7 @@ sys_var = sys()
 
 
 ## Optimierung mit direkter Methode
+# num_samp = 151 <= Von guter Lösung 
 num_samp = 151
 t0, tf = 0.0, 2.5
 ts = np.linspace(t0, tf, num=num_samp)
@@ -62,7 +63,7 @@ sys_var.Ta = sys_var.ts[1] - sys_var.ts[0]
 sys_var.num_samp = num_samp
 
 # Skalierung 
-scale_x = np.ones(8 * num_samp)
+scale_x = np.ones(7 * num_samp + 1)
 # scale_x[0:6*num_samp:6] = .1 * 20    # für Theta[0] == 0°
 scale_x[0:6*num_samp:6] = 20/np.sqrt(2)    # für Theta[0] == 20°
 scale_x[1:6*num_samp:6] = 1.0      # theta
@@ -71,11 +72,11 @@ scale_x[3:6*num_samp:6] = np.sqrt(sys_var.phi_pp_abs_max)      # phi_p,
 scale_x[4:6*num_samp:6] = sys_var.psimean      # phi
 scale_x[5:6*num_samp:6] = np.sqrt(sys_var.psi_pp_abs_max)      # psi_p,
 scale_x[6*num_samp:7*num_samp] = sys_var.phi_pp_abs_max  # psi_pp
-scale_x[7*num_samp:] = sys_var.psi_pp_abs_max
+scale_x[7*num_samp] = sys_var.psi_pp_abs_max / sys_var.phi_pp_abs_max
 sys_var.scale_x = scale_x
 
 
-upperbounds_physical = np.inf * np.ones(8 * num_samp)
+upperbounds_physical = np.inf * np.ones(7 * num_samp + 1)
 upperbounds_physical[0:6*num_samp:6] = np.repeat(np.pi, num_samp)
 upperbounds_physical[1:6*num_samp:6] = np.repeat(10.0, num_samp)
 upperbounds_physical[2:6*num_samp:6] = np.repeat(np.radians(70), num_samp) 
@@ -83,9 +84,9 @@ upperbounds_physical[3:6*num_samp:6] = np.repeat(10.0, num_samp)
 upperbounds_physical[4:6*num_samp:6] = np.repeat(np.radians(85), num_samp)    
 upperbounds_physical[5:6*num_samp:6] = np.repeat(10.0, num_samp)    
 upperbounds_physical[6*num_samp:7*num_samp] = np.repeat(sys_var.phi_pp_abs_max, num_samp) # TODO
-upperbounds_physical[7*num_samp:] = np.repeat(sys_var.psi_pp_abs_max, num_samp) # TODO
+upperbounds_physical[7*num_samp] = sys_var.psi_pp_abs_max / sys_var.phi_pp_abs_max
 
-lowerbound_physical = -np.inf * np.ones(8 * num_samp)
+lowerbound_physical = -np.inf * np.ones(7 * num_samp + 1)
 lowerbound_physical[0:6*num_samp:6] = np.repeat(-np.pi, num_samp)
 lowerbound_physical[1:6*num_samp:6] = np.repeat(-10.0, num_samp)
 lowerbound_physical[2:6*num_samp:6] = np.repeat(- sys_var.phi0 + sys_var.phimean, num_samp)
@@ -93,7 +94,7 @@ lowerbound_physical[3:6*num_samp:6] = np.repeat(-10.0, num_samp)
 lowerbound_physical[4:6*num_samp:6] = np.repeat(- sys_var.psi0 + sys_var.psimean, num_samp)
 lowerbound_physical[5:6*num_samp:6] = np.repeat(-10.0, num_samp) 
 lowerbound_physical[6*num_samp:7*num_samp] = np.repeat(-sys_var.phi_pp_abs_max, num_samp) # TODO
-lowerbound_physical[7*num_samp:] = np.repeat(-sys_var.psi_pp_abs_max, num_samp) # TODO
+lowerbound_physical[7*num_samp] = 0
 
 lowerbound = lowerbound_physical / scale_x 
 upperbounds = upperbounds_physical / scale_x
@@ -125,13 +126,12 @@ def fcn_dxdt_expanded(t, x_scaled, sys_var):
     Iprime = sys_var.Iprime
 
     # For solve_ivp to work
-    if x_scaled.size % 8 != 0:
+    if (x_scaled.size % 7 - 1) != 0:
         num_samp = 1
         eval_u_phi = sys_var.test_u_phi(t)
-        eval_u_psi = sys_var.test_u_psi(t)
-        x = np.hstack([x_scaled * sys_var.scale_x[0:6], eval_u_phi, eval_u_psi])
+        x = np.hstack([x_scaled * sys_var.scale_x[0:6], eval_u_phi, 1])
     else:
-        num_samp = np.ceil(x_scaled.size / 8).astype('int')
+        num_samp = sys_var.num_samp
         x = x_scaled * sys_var.scale_x
     
     # Modell noch einmal anschauen. Da kommt eval_F in x_2_p vor. Sollte so nicht sein.
@@ -141,8 +141,8 @@ def fcn_dxdt_expanded(t, x_scaled, sys_var):
     x_4 = x[3:6*num_samp:6]
     x_5 = x[4:6*num_samp:6]
     x_6 = x[5:6*num_samp:6]
-    eval_u_psi = x[6*num_samp:7*num_samp]
-    eval_u_phi = x[7*num_samp:]
+    eval_u_phi = x[6*num_samp:7*num_samp]
+    eval_u_psi = eval_u_phi * x[7*num_samp]
     
 
     # 1. Pre-calculate trigonometric functions
@@ -236,6 +236,12 @@ def cons_f_V4(x_scaled, sys_var):
     trap = x_ipl1_arr - x_i_arr - sys_var.Ta/2 * (f_i_arr + f_ipl1_arr)
 
     cons = np.hstack((x_scaled[0:6] - sys_var.start_z_0[0:6], trap))
+
+    # # Bewegung von Beine und Oberkörper in entgegengesetzte Richtung
+    # cons_legs_torso = np.sign(x_scaled[3:6*num_samp:6]) - np.sign(x_scaled[5:6*num_samp:6])
+
+    # cons = np.hstack((cons, cons_legs_torso))
+
     return cons
 
 omega_n = np.float64(2.3664137112403987)
@@ -260,7 +266,7 @@ sol = scpi.solve_ivp(lambda t, x: sys_var.fcn_eval_dxdt_min_vec(t, x, sys_var),
 
 sol.y = sol.y * scale_x[0:6, None]
 
-start_z_0 = np.zeros(8*sys_var.num_samp)
+start_z_0 = np.zeros(7*sys_var.num_samp + 1)
 start_z_0[0:6*sys_var.num_samp:6] = sol.y[0,:]
 start_z_0[1:6*sys_var.num_samp:6] = sol.y[1,:]
 start_z_0[2:6*sys_var.num_samp:6] = sol.y[2,:]
@@ -268,7 +274,7 @@ start_z_0[3:6*sys_var.num_samp:6] = sol.y[3,:]
 start_z_0[4:6*sys_var.num_samp:6] = sol.y[4,:]
 start_z_0[5:6*sys_var.num_samp:6] = sol.y[5,:]
 start_z_0[6*sys_var.num_samp:7*sys_var.num_samp] = start_u_phi
-start_z_0[7*sys_var.num_samp:] = start_u_psi
+start_z_0[7*sys_var.num_samp] = upperbounds_physical[7*num_samp]
 
 start_z_0 = start_z_0 / scale_x
 sys_var.start_z_0 = start_z_0
@@ -387,7 +393,7 @@ axes[5].set_ylabel("$\dot{\psi}$ [rad/s]")
 axes[6].plot(ts, x_opt[6*num_samp:7*num_samp], 'g-', linewidth=2)
 axes[6].set_ylabel("$u_{\phi}$ [rad/s²]")
 
-axes[7].plot(ts, x_opt[7*num_samp:], 'g-', linewidth=2)
+axes[7].plot(ts, x_opt[6*num_samp:7*num_samp] * x_opt[7*num_samp], 'g-', linewidth=2)
 axes[7].set_ylabel("$u_{\psi}$ [rad/s²]")
 axes[7].set_xlabel("t [s]")
 
@@ -414,7 +420,7 @@ for ti in range(sys_var.ts.size):
     psi=0
     theta = x_opt[ti*6]
     phi = x_opt[ti*6 + 2]
-    psi = x_opt[ti*6 + 4]
+    psi = phi * x_opt[7*num_samp]
      
     
     p1 = np.array((sys_var.L*np.sin(theta)-sys_var.a*np.cos(theta), -sys_var.L*np.cos(theta)-sys_var.a*np.sin(theta)))
